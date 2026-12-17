@@ -130,8 +130,6 @@ def configure_lite_environment(data_root: Path | None = None) -> Path:
 
     expected = {
         "DB_PROVIDER": "sqlite",
-        "VECTOR_DB_PROVIDER": "qdrant",
-        "VECTOR_DATASET_DATABASE_HANDLER": "qdrant",
         "ENABLE_BACKEND_ACCESS_CONTROL": "true",
         "REQUIRE_AUTHENTICATION": "true",
     }
@@ -141,6 +139,31 @@ def configure_lite_environment(data_root: Path | None = None) -> Path:
             raise LiteConfigurationError(
                 f"Lite profile requires {name}={wanted}; got {os.environ[name]!r}"
             )
+    vector_provider = os.environ["VECTOR_DB_PROVIDER"].strip().lower()
+    vector_handler = os.environ["VECTOR_DATASET_DATABASE_HANDLER"].strip().lower()
+    if vector_provider == "qdrant":
+        if vector_handler != "qdrant":
+            raise LiteConfigurationError(
+                "Lite profile with VECTOR_DB_PROVIDER=qdrant requires "
+                f"VECTOR_DATASET_DATABASE_HANDLER=qdrant; got {os.environ['VECTOR_DATASET_DATABASE_HANDLER']!r}"
+            )
+    elif vector_provider == "mongodb":
+        if vector_handler != "mongodb":
+            raise LiteConfigurationError(
+                "Lite profile with VECTOR_DB_PROVIDER=mongodb requires "
+                f"VECTOR_DATASET_DATABASE_HANDLER=mongodb; got {os.environ['VECTOR_DATASET_DATABASE_HANDLER']!r}"
+            )
+        if not os.environ.get("MONGODB_URI", "").strip() and not os.environ.get(
+            "VECTOR_DB_URL", ""
+        ).strip():
+            raise LiteConfigurationError(
+                "Lite profile with VECTOR_DB_PROVIDER=mongodb requires MONGODB_URI"
+            )
+    else:
+        raise LiteConfigurationError(
+            "Lite profile requires VECTOR_DB_PROVIDER in (qdrant, mongodb); "
+            f"got {os.environ['VECTOR_DB_PROVIDER']!r}"
+        )
     graph_provider = os.environ["GRAPH_DATABASE_PROVIDER"].strip().lower()
     if graph_provider not in ("ladybug", "postgres"):
         raise LiteConfigurationError(

@@ -604,6 +604,19 @@ def assert_cognee_dataset_api() -> None:
                 "prune",
             )
         )
+    elif vector_provider == "mongodb":
+        from .mongodb_adapter import CitadelMongoAdapter
+
+        adapter_methods.extend(
+            (CitadelMongoAdapter, method_name)
+            for method_name in (
+                "retrieve",
+                "delete_data_points",
+                "count_data_points",
+                "scroll_data_points",
+                "prune",
+            )
+        )
 
     for adapter, method_name in adapter_methods:
         if not callable(getattr(adapter, method_name, None)):
@@ -931,6 +944,12 @@ class CogneePublicClient:
             self._copy_env_if_missing("VECTOR_DB_NAME", "DB_NAME")
             self._copy_env_if_missing("VECTOR_DB_USERNAME", "DB_USERNAME")
             self._copy_env_if_missing("VECTOR_DB_PASSWORD", "DB_PASSWORD")
+        if os.getenv("VECTOR_DB_PROVIDER", "").strip().lower() == "mongodb":
+            # Cognee's create_vector_engine passes VECTOR_DB_URL as adapter url=.
+            self._copy_env_if_missing("VECTOR_DB_URL", "MONGODB_URI")
+            if not os.getenv("VECTOR_DB_KEY", "").strip():
+                # Auth is in the URI; keep a non-secret placeholder for Cognee.
+                os.environ["VECTOR_DB_KEY"] = "mongodb"
 
         if os.getenv("GRAPH_DATABASE_PROVIDER", "").lower() == "postgres":
             self._copy_env_if_missing("GRAPH_DATABASE_HOST", "DB_HOST")
@@ -1030,6 +1049,7 @@ class CogneePublicClient:
         self._ensure_llm_api_key()
         self._ensure_cognee_database_env()
         self._ensure_qdrant_adapter_registered()
+        self._ensure_mongodb_adapter_registered()
         self._ensure_auto_feedback_default()
         self._ensure_chunk_budget()
         from kb.model_routing import configure_cognee_model_routes
@@ -1045,6 +1065,14 @@ class CogneePublicClient:
         from .qdrant_adapter import register_qdrant_adapter
 
         register_qdrant_adapter()
+
+    def _ensure_mongodb_adapter_registered(self) -> None:
+        """Register Citadel's MongoDB Atlas Vector Search adapter when selected."""
+        if os.getenv("VECTOR_DB_PROVIDER", "").strip().lower() != "mongodb":
+            return
+        from .mongodb_adapter import register_mongodb_adapter
+
+        register_mongodb_adapter()
 
     def _ensure_chunk_budget(self) -> None:
         """Size chunks for the embedder, and watch the embed boundary (#227).
@@ -1504,10 +1532,8 @@ class CogneePublicClient:
         document_ids: list[str] | None = None,
         allow_generative: bool = False,
     ) -> list[Any]:
-        if (
-            document_ids is None
-            or os.getenv("VECTOR_DB_PROVIDER", "").strip().lower() != "qdrant"
-        ):
+        provider = os.getenv("VECTOR_DB_PROVIDER", "").strip().lower()
+        if document_ids is None or provider not in {"qdrant", "mongodb"}:
             return await self._recall_unscoped(
                 query,
                 dataset=dataset,
@@ -1515,9 +1541,12 @@ class CogneePublicClient:
                 top_k=top_k,
                 allow_generative=allow_generative,
             )
-        from kb.qdrant_adapter import qdrant_document_scope
+        if provider == "mongodb":
+            from kb.mongodb_adapter import mongodb_document_scope as document_scope
+        else:
+            from kb.qdrant_adapter import qdrant_document_scope as document_scope
 
-        with qdrant_document_scope(document_ids):
+        with document_scope(document_ids):
             return await self._recall_unscoped(
                 query,
                 dataset=dataset,
@@ -3178,7 +3207,8 @@ class CogneePublicClient:
         census is org-wide.
         """
         kwargs: dict[str, Any] = {"budget": budget}
-        if os.getenv("VECTOR_DB_PROVIDER", "").strip().lower() != "qdrant":
+        provider = os.getenv("VECTOR_DB_PROVIDER", "").strip().lower()
+        if provider not in {"qdrant", "mongodb"}:
             return kwargs
         if dataset:
             scoped = [dataset]
@@ -3190,7 +3220,9 @@ class CogneePublicClient:
                     names.update(str(value) for value in row_datasets if value)
             scoped = sorted(names)
         if not scoped:
-            raise RuntimeError("Qdrant chunk census requires explicit dataset scope")
+            raise RuntimeError(
+                f"{provider} chunk census requires explicit dataset scope"
+            )
         kwargs["datasets"] = scoped
         return kwargs
 
@@ -4974,7 +5006,10 @@ class CogneePublicClient:
         a new privilege: the body still passes the ADR-0009 gate the caller
         applies to ``dataset_node_ids`` afterwards.
         """
-        if os.getenv("VECTOR_DB_PROVIDER", "").strip().lower() != "qdrant":
+        if os.getenv("VECTOR_DB_PROVIDER", "").strip().lower() not in {
+            "qdrant",
+            "mongodb",
+        }:
             return await self._unbound_chunk_store_reader()
         datasets = await self._owning_datasets(doc_id)
         if not datasets:
