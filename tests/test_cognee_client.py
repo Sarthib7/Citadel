@@ -2333,6 +2333,35 @@ def test_non_qdrant_provider_does_not_load_qdrant_adapter(monkeypatch: Any) -> N
     CogneePublicClient()._ensure_qdrant_adapter_registered()
 
 
+def test_mongodb_provider_loads_citadel_adapter(monkeypatch: Any) -> None:
+    import kb.mongodb_adapter as mongodb_adapter_module
+
+    registered: list[str] = []
+    monkeypatch.setenv("VECTOR_DB_PROVIDER", "mongodb")
+    monkeypatch.setattr(
+        mongodb_adapter_module,
+        "register_mongodb_adapter",
+        lambda: registered.append("citadel-mongo"),
+    )
+
+    CogneePublicClient()._ensure_mongodb_adapter_registered()
+
+    assert registered == ["citadel-mongo"]
+
+
+def test_non_mongodb_provider_does_not_load_mongodb_adapter(monkeypatch: Any) -> None:
+    import kb.mongodb_adapter as mongodb_adapter_module
+
+    monkeypatch.setenv("VECTOR_DB_PROVIDER", "qdrant")
+    monkeypatch.setattr(
+        mongodb_adapter_module,
+        "register_mongodb_adapter",
+        lambda: pytest.fail("MongoDB adapter registration must not run"),
+    )
+
+    CogneePublicClient()._ensure_mongodb_adapter_registered()
+
+
 @pytest.mark.asyncio
 async def test_ensure_dataset_creates_a_missing_row_and_is_idempotent(
     monkeypatch: Any,

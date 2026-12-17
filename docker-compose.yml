@@ -14,6 +14,25 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Optional Atlas Vector Search local target for VECTOR_DB_PROVIDER=mongodb.
+  # Not required by the default Qdrant lite profile; start with:
+  #   docker compose up -d mongodb
+  mongodb:
+    image: mongodb/mongodb-atlas-local:8.0.4
+    restart: unless-stopped
+    hostname: mongodb
+    ports:
+      - "127.0.0.1:${MONGODB_PORT:-27017}:27017"
+    environment:
+      MONGODB_INITDB_ROOT_USERNAME: ${MONGODB_USERNAME:-citadel}
+      MONGODB_INITDB_ROOT_PASSWORD: ${MONGODB_PASSWORD:-citadel-dev-only}
+    volumes:
+      - mongodb-data:/data/db
+      - mongodb-configdb:/data/configdb
+      - mongodb-mongot:/data/mongot
+    security_opt:
+      - no-new-privileges:true
+
   citadel:
     image: ${CITADEL_IMAGE:-citadel-archive:local}
     build:
@@ -78,3 +97,6 @@ volumes:
   citadel-data:
   qdrant-data:
   qdrant-snapshots:
+  mongodb-data:
+  mongodb-configdb:
+  mongodb-mongot:
